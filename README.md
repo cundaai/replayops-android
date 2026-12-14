@@ -18,7 +18,9 @@ class App : Application() {
 }
 ```
 
-Needs `android.permission.INTERNET`. `minSdk` is 21; frames come from
+Needs `android.permission.INTERNET` (declared by the SDK from 0.6.0; React
+Native and Flutter apps add nothing to Gradle, see
+[replayops.ai/docs/mobile](https://replayops.ai/docs/mobile)). `minSdk` is 21; frames come from
 `PixelCopy` on API 26+ and from a canvas render below that.
 
 From Java, the config takes the three required values and setters for the rest:
@@ -92,7 +94,7 @@ masks are measured before the pixels are copied.
 `requireConsent = true` records nothing until `ReplayOps.optIn(context)`.
 `ReplayOps.optOut(context)` stops, deletes what was not sent and the anonymous
 id, and is remembered across launches. Play Data safety answers are in
-[docs/mobile-store-compliance.md](../../docs/mobile-store-compliance.md).
+[replayops.ai/docs/mobile](https://replayops.ai/docs/mobile#privacy-and-the-stores).
 
 ## Configuration worth knowing
 
@@ -129,8 +131,8 @@ a WebView, and triggers for a hang, a JVM crash and a native crash
 start the app again to send a crash).
 
 `WebViewProbeActivity` in the same app reports what a default Android WebView
-gives the *browser* SDK — the measurements behind the WebView section of
-[docs/sdk-install.md](../../docs/sdk-install.md).
+gives the *browser* SDK — the measurements behind the "WebView (hybrid apps)"
+section of the web SDK's install guide.
 
 > Emulators often can't resolve DNS with the default settings; start one with
 > `-dns-server 8.8.8.8` or uploads will fail (the SDK keeps retrying them).
