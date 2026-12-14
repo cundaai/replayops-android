@@ -1,5 +1,14 @@
 # ReplayOps Android SDK
 
+```kotlin
+implementation("ai.replayops:replayops-android:0.5.0")   // Maven Central
+```
+
+> **React Native, Flutter or .NET MAUI?** Use `@replayops/react-native` (npm),
+> `replayops_flutter` (pub.dev) or `ReplayOps.Maui` (NuGet); they bring this SDK
+> with them on Android, and need nothing added to Gradle. Every platform step by
+> step: [replayops.ai/docs/mobile](https://replayops.ai/docs/mobile).
+
 Session replay for native Android apps. An app has no DOM, so instead of a
 mutation stream this records what the screen actually looked like — masked and
 downscaled on the device — plus the touches and screen changes between frames.
