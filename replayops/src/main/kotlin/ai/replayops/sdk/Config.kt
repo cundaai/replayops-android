@@ -106,6 +106,13 @@ data class ReplayOpsConfig @JvmOverloads constructor(
    */
   var live: Boolean = true,
 
+  /**
+   * Show a chat panel when the operator writes to the user during Live, so
+   * support can talk to them while watching. Set [ReplayOps.onLiveChat] to show
+   * the messages in your own UI instead.
+   */
+  var liveChat: Boolean = true,
+
   /** Logs what is captured and what the collector answers. Integration only. */
   var debugLogging: Boolean = false,
 )

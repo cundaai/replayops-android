@@ -241,9 +241,17 @@ internal class SessionRecorder(
       capturer.invalidate()
       captureFrame(force = true)
     }
+    channel.onChat = { text -> ReplayOps.deliverLiveChat(text, tracker?.current) }
     channel.start()
     liveChannel = channel
   }
+
+  /** The user's reply to the operator during Live. */
+  fun sendLiveChat(text: String) {
+    liveChannel?.sendChat(text)
+  }
+
+  val liveChatEnabled: Boolean get() = config.liveChat
 
   // ── auxiliary telemetry ──
 

@@ -17,7 +17,7 @@ import android.view.View
  * idle screen produces nothing.
  */
 object ReplayOps {
-  const val SDK_VERSION = "0.5.0"
+  const val SDK_VERSION = "0.6.0"
 
   private var recorder: SessionRecorder? = null
   /** What `start` was given while it waited for consent. */
@@ -156,6 +156,26 @@ object ReplayOps {
 
   @JvmStatic
   fun unmask(view: View) = privacy.unmask(view)
+
+  /**
+   * Messages the operator writes to the user during Live, on the main thread.
+   * Set it to show them in your own UI (and reply with [sendLiveChat]); left
+   * null, the SDK shows its own chat panel unless [ReplayOpsConfig.liveChat] is off.
+   */
+  @JvmStatic
+  var onLiveChat: ((String) -> Unit)? = null
+
+  /** Sends the user's reply to the operator watching this session. */
+  @JvmStatic
+  fun sendLiveChat(text: String) {
+    recorder?.sendLiveChat(text)
+  }
+
+  internal fun deliverLiveChat(text: String, activity: android.app.Activity?) {
+    onLiveChat?.let { return it(text) }
+    if (recorder?.liveChatEnabled != true || activity == null || activity.isFinishing) return
+    LiveChatPanel.show(activity, text) { reply -> sendLiveChat(reply) }
+  }
 
   /**
    * Stops recording touches until [resumeTouchTracking]: for PIN pads, OTP

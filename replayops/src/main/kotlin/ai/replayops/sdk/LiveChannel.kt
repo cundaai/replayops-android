@@ -51,6 +51,9 @@ internal class LiveChannel(
   /** Called when watching starts, so a frame can be pushed immediately. */
   var onWatchStart: (() -> Unit)? = null
 
+  /** A chat message from the operator, on the main thread. */
+  var onChat: ((String) -> Unit)? = null
+
   fun start() {
     worker.execute { connect() }
   }
@@ -114,8 +117,10 @@ internal class LiveChannel(
         Log.debug("operator ${if (watching) "started" else "stopped"} watching")
         if (watching) Handler(Looper.getMainLooper()).post { onWatchStart?.invoke() }
       }
-      // Chat and remote control are web-only for now; ignoring them keeps the
-      // socket alive rather than treating an unknown message as an error.
+      "chat" -> chatText(msg)?.let { text -> Handler(Looper.getMainLooper()).post { onChat?.invoke(text) } }
+      // Remote control is web-only: a phone cannot be driven from outside the
+      // app. Ignoring it keeps the socket alive rather than treating an unknown
+      // message as an error.
       else -> Unit
     }
   }
@@ -138,6 +143,12 @@ internal class LiveChannel(
    * failure reads as "live send failed: null" and the operator simply sees a
    * frozen screen.
    */
+  /** The user's reply to the operator, shown in the operator's chat. */
+  fun sendChat(text: String) {
+    val t = text.take(4_000)
+    if (t.isNotEmpty()) send(JSONObject().put("t", "chat").put("text", t))
+  }
+
   private fun send(payload: JSONObject) {
     if (socket == null) return
     val text = payload.toString()
@@ -150,3 +161,6 @@ internal class LiveChannel(
     }
   }
 }
+
+/** The text of an operator chat message, or null when there is none. */
+internal fun chatText(msg: JSONObject): String? = msg.optString("text", "").takeIf { msg.optString("t") == "chat" && it.isNotEmpty() }

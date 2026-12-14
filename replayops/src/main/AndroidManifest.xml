@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into the app's manifest: the SDK uploads recordings, so the app
+     needs network access even when it makes no requests of its own (a Flutter
+     release build has no INTERNET permission by default). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

@@ -1,7 +1,7 @@
 # ReplayOps Android SDK
 
 ```kotlin
-implementation("ai.replayops:replayops-android:0.5.0")   // Maven Central
+implementation("ai.replayops:replayops-android:0.6.0")   // Maven Central
 ```
 
 > **React Native, Flutter or .NET MAUI?** Use `@replayops/react-native` (npm),

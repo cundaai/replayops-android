@@ -63,7 +63,7 @@ publishing {
           }
         }
         scm {
-          url.set(providers.gradleProperty("replayopsScmUrl").orElse("https://github.com/replayops/replayops-android").get())
+          url.set(providers.gradleProperty("replayopsScmUrl").orElse("https://github.com/cundaai/replayops-android").get())
         }
       }
     }
