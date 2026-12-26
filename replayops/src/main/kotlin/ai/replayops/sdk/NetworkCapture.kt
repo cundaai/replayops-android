@@ -34,7 +34,7 @@ internal object NetworkCapture {
     // uploads bypass OkHttp, but an app may route its client (or a debugging
     // proxy) through the same collector.
     if (isOwn(url)) return
-    onRequest?.invoke(method, redacted(url), status, durationMs, error)
+    onRequest?.invoke(method, redacted(url), status, durationMs, error?.let(::redactedText))
   }
 
   fun isOwn(url: String): Boolean {
@@ -49,21 +49,28 @@ internal object NetworkCapture {
   }
 
   /**
-   * The URL as it is recorded: without a `key` query parameter. ReplayOps
-   * addresses carry the project key there, and an app may pass its own API key
-   * the same way; neither belongs in a replay.
+   * The URL as it is recorded: the names of its query parameters and none of
+   * their values (`?email=***&page=***`). An address, a token or a search term
+   * is as private there as in a text field, and which one it is can't be told
+   * from here. A user name and password in front of the host go as well.
    */
   fun redacted(url: String): String {
-    val q = url.indexOf('?')
-    if (q < 0) return url
-    val fragment = url.indexOf('#', q).let { if (it < 0) url.length else it }
-    val params = url.substring(q + 1, fragment).split('&')
-    val kept = params.filter { it.substringBefore('=').lowercase() != "key" }
-    if (kept.size == params.size) return url
-    val base = url.substring(0, q)
-    val rest = url.substring(fragment)
-    return if (kept.isEmpty()) base + rest else base + "?" + kept.joinToString("&") + rest
+    val plain = CREDENTIALS.replace(url, "://")
+    val q = plain.indexOf('?')
+    if (q < 0) return plain
+    val fragment = plain.indexOf('#', q).let { if (it < 0) plain.length else it }
+    val params = plain.substring(q + 1, fragment)
+    if (params.isEmpty()) return plain
+    return plain.substring(0, q + 1) +
+      params.split('&').joinToString("&") { if ('=' in it) it.substringBefore('=') + "=***" else it } +
+      plain.substring(fragment)
   }
+
+  /** An error message as it is recorded: Dart's and Java's repeat the address. */
+  fun redactedText(text: String): String = ADDRESS.replace(text) { redacted(it.value) }
+
+  private val CREDENTIALS = Regex("://[^/?#@\\s]*@")
+  private val ADDRESS = Regex("[a-zA-Z][a-zA-Z0-9+.-]*://[^\\s\"'<>]+")
 
   private fun parse(url: String): URI? = runCatching { URI(url) }.getOrNull()
 

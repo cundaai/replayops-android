@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The SDK's own traffic stays out of the app's network log, and no recorded URL carries a `key`. */
+/** The SDK's own traffic stays out of the app's network log, and no recorded URL carries a value. */
 class NetworkCaptureTest {
   private val recorded = mutableListOf<String>()
 
@@ -27,7 +27,7 @@ class NetworkCaptureTest {
   fun appRequestsAreRecorded() {
     NetworkCapture.record("GET", "https://api.shop.example/cart?id=4", 200, 12)
     NetworkCapture.record("GET", "http://10.0.2.2:8080/health", 200, 3)
-    assertEquals(listOf("https://api.shop.example/cart?id=4", "http://10.0.2.2:8080/health"), recorded)
+    assertEquals(listOf("https://api.shop.example/cart?id=***", "http://10.0.2.2:8080/health"), recorded)
   }
 
   @Test
@@ -49,14 +49,20 @@ class NetworkCaptureTest {
   }
 
   @Test
-  fun recordedUrlsDropTheKeyParameter() {
-    assertEquals("https://api.shop.example/search?q=shoes&page=2",
-      NetworkCapture.redacted("https://api.shop.example/search?q=shoes&KEY=abc&page=2"))
-    assertEquals("https://maps.example/geo", NetworkCapture.redacted("https://maps.example/geo?key=abc"))
-    assertEquals("https://maps.example/geo#top", NetworkCapture.redacted("https://maps.example/geo?key=abc#top"))
-    assertEquals("https://api.shop.example/a?monkey=1", NetworkCapture.redacted("https://api.shop.example/a?monkey=1"))
-    NetworkCapture.record("GET", "https://maps.example/geo?key=abc&q=x", 200, 9)
-    assertEquals(listOf("https://maps.example/geo?q=x"), recorded)
+  fun recordedUrlsKeepParameterNamesAndNoValues() {
+    assertEquals("https://api.shop.example/x?email=***&KEY=***&page=***",
+      NetworkCapture.redacted("https://api.shop.example/x?email=ali@shop.test&KEY=abc&page=2"))
+    assertEquals("https://maps.example/geo?key=***#top", NetworkCapture.redacted("https://maps.example/geo?key=a=b?c#top"))
+    assertEquals("https://maps.example/geo?debug&q=***", NetworkCapture.redacted("https://maps.example/geo?debug&q="))
+    assertEquals("https://maps.example/geo", NetworkCapture.redacted("https://maps.example/geo"))
+    assertEquals("https://maps.example/geo", NetworkCapture.redacted("https://ali:secret@maps.example/geo"))
+  }
+
+  @Test
+  fun errorsThatRepeatTheAddressAreRedactedToo() {
+    assertEquals("HttpException: Connection closed, uri = https://api.example/x?token=***",
+      NetworkCapture.redactedText("HttpException: Connection closed, uri = https://api.example/x?token=abc"))
+    assertEquals("timeout", NetworkCapture.redactedText("timeout"))
   }
 
   @Test

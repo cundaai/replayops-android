@@ -1,6 +1,7 @@
 package ai.replayops.sdk
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnrTraceTest {
@@ -42,5 +43,20 @@ class AnrTraceTest {
 
   @Test fun aTraceWithoutAMainThreadGivesNothing() {
     assertEquals("", AnrTrace.mainThreadStack("\"worker\" prio=5\n  at a.b(C.kt:1)"))
+  }
+
+  /** 45 system frames on top of the app's own: the report had no line of the app. */
+  @Test
+  fun theAppsFramesSurviveALongNativeStack() {
+    val trace = buildString {
+      append("\"main\" prio=5 tid=1 Native\n")
+      repeat(45) { append("  native: #%02d pc 0001 /system/lib64/libart.so\n".format(it)) }
+      append("  at com.shop.PricingEngine.total(PricingEngine.kt:41)\n  - locked <0x01> (a java.lang.Object)\n")
+      append("  at android.os.Looper.loop(Looper.java:294)\n\n")
+    }
+    val stack = AnrTrace.mainThreadStack(trace).lines()
+    assertTrue(stack.any { it.contains("PricingEngine.kt:41") })
+    assertTrue(stack.last().contains("Looper"))
+    assertTrue(stack.first().startsWith("native: #00") && stack.size <= 40)
   }
 }

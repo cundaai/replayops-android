@@ -14,7 +14,7 @@ import java.util.UUID
 internal class SessionRecorder(
   private val application: Application,
   private val config: ReplayOpsConfig,
-  privacy: PrivacyRegistry,
+  private val privacy: PrivacyRegistry,
 ) {
   val sessionId: String = UUID.randomUUID().toString()
 
@@ -55,6 +55,12 @@ internal class SessionRecorder(
     }
   }
 
+  /**
+   * Gets ready, and begins the session when there is something to see. Android
+   * starts an app's process for a broadcast, a push or a job as well, and
+   * `Application.onCreate` runs then too: each of those was a session of zero
+   * seconds.
+   */
   fun start(currentActivity: android.app.Activity? = null) {
     transport.makeBatch = { events, seq -> batch(events, seq) }
     transport.onSeq = { next -> seq = next; updateCrashContext() }
@@ -66,10 +72,13 @@ internal class SessionRecorder(
     transport.start()
 
     val t = AppTracker(
-      onScreen = { name -> setScreen(name) },
+      onScreen = { name -> showScreen(name) },
       onTouch = { kind, x, y, toX, toY, target -> recordTouch(kind, x, y, toX, toY, target) },
       onFieldFocus = { target -> recordMarker(InteractionKind.KEYBOARD_INPUT, target) },
-      onBack = { recordMarker(InteractionKind.BACK, null) },
+      onBack = { by -> recordBack(by) },
+      names = if (config.frameSource == FrameSource.WINDOW) TouchNames(privacy, config.maskAllText) else null,
+      onWindow = { root -> if (config.frameSource == FrameSource.WINDOW) capturer.watch(root) },
+      onFirstActivity = { begin() },
       onForeground = {
         hangDetector?.setPaused(false)
         performance?.setActive(true)
@@ -92,16 +101,44 @@ internal class SessionRecorder(
     )
     application.registerActivityLifecycleCallbacks(t)
     tracker = t
-    application.registerComponentCallbacks(memoryWatch)
-    currentActivity?.takeIf { !it.isFinishing }?.let(t::adopt)
-
-    if (config.recordNetwork) startNetworkCapture()
+    // From the start: an app that crashes before its first screen says so.
     if (config.recordCrashes) startCrashCapture()
+    if (config.recordNetwork) startNetworkCapture()
+
+    val shown = currentActivity?.takeIf { !it.isFinishing }
+    shown?.let(t::adopt)
+    if (shown != null || AppWindows.anyOpen()) begin()
+  }
+
+  /** Events from before the first activity (`track` in `Application.onCreate`); null once begun. */
+  private var early: ArrayDeque<ReplayEvent>? = ArrayDeque()
+
+  private fun emit(event: ReplayEvent) {
+    synchronized(this) {
+      early?.let {
+        it.addLast(event)
+        while (it.size > MAX_EARLY) it.removeFirst()
+        return
+      }
+    }
+    transport.enqueue(event)
+  }
+
+  private fun begin() {
+    synchronized(this) {
+      val waited = early ?: return
+      early = null
+      // A process that lay in the background for an hour started no session then.
+      val since = System.currentTimeMillis() - EARLY_MS
+      waited.filter { it.timestamp >= since }.forEach(transport::enqueue)
+    }
+    application.registerComponentCallbacks(memoryWatch)
     if (config.recordHangs) startHangDetection()
     if (config.recordPerformance) startPerformance()
     if (config.live) startLive()
 
-    emitMeta()
+    // While a name is awaited it comes with that, a moment later.
+    if (tracker?.awaitingName != true) emitMeta()
     if (config.frameSource == FrameSource.WINDOW) scheduleFrames()
   }
 
@@ -130,8 +167,10 @@ internal class SessionRecorder(
     performance = null
     frameLoop?.let(handler::removeCallbacks)
     frameLoop = null
-    tracker?.let(application::unregisterActivityLifecycleCallbacks)
+    tracker?.let { it.stop(); application.unregisterActivityLifecycleCallbacks(it) }
     tracker = null
+    // Views are followed on the main thread only; stop may come from another.
+    handler.post { capturer.release() }
     runCatching { application.unregisterComponentCallbacks(memoryWatch) }
   }
 
@@ -182,7 +221,7 @@ internal class SessionRecorder(
   }
 
   fun track(name: String, properties: Map<String, Any>) {
-    transport.enqueue(
+    emit(
       ReplayEvent(
         EventType.CUSTOM,
         System.currentTimeMillis(),
@@ -191,11 +230,17 @@ internal class SessionRecorder(
     )
   }
 
+  /** The app names its screen: the name stays with the activity in front. */
   fun setScreen(name: String) {
+    tracker?.named(name)
+    showScreen(name)
+  }
+
+  private fun showScreen(name: String) {
     if (name == currentScreen) return
     currentScreen = name
     updateCrashContext()
-    transport.enqueue(
+    emit(
       ReplayEvent(
         EventType.NATIVE_INTERACTION,
         System.currentTimeMillis(),
@@ -260,7 +305,7 @@ internal class SessionRecorder(
    * the DevTools panel, Error Inbox and frustration score need no mobile case.
    */
   private fun plugin(name: String, payload: JSONObject, timestamp: Long = System.currentTimeMillis()) {
-    transport.enqueue(
+    emit(
       ReplayEvent(EventType.PLUGIN, timestamp, JSONObject().put("plugin", name).put("payload", payload))
     )
   }
@@ -416,11 +461,19 @@ internal class SessionRecorder(
     handler.postDelayed(loop, config.minFrameIntervalMs)
   }
 
+  /**
+   * An unchanged screen is sent again only to an operator watching live, whose
+   * picture may have been lost on the way; a recording needs it once.
+   */
+  private fun resendDue(now: Long): Boolean =
+    liveChannel?.watching == true && now - lastFrameAt >= config.maxFrameIntervalMs
+
   private fun captureFrame(force: Boolean) {
     if (config.frameSource != FrameSource.WINDOW) return
     val activity = tracker?.current ?: return
+    tracker?.watchWindows()
     val now = System.currentTimeMillis()
-    val due = now - lastFrameAt >= config.maxFrameIntervalMs
+    val due = resendDue(now)
     capturer.capture(activity, force || due) { frame ->
       if (frame == null) return@capture
       lastFrameAt = now
@@ -432,7 +485,7 @@ internal class SessionRecorder(
   fun submitExternalFrame(rgba: ByteArray, width: Int, height: Int) {
     if (config.frameSource != FrameSource.EXTERNAL) return
     val now = System.currentTimeMillis()
-    val due = now - lastFrameAt >= config.maxFrameIntervalMs
+    val due = resendDue(now)
     val frame = capturer.encodeExternal(rgba, width, height, due) ?: return
     lastFrameAt = now
     emitFrame(frame)
@@ -450,7 +503,7 @@ internal class SessionRecorder(
           .put("height", frame.height)
           .put("screen", currentScreen),
       )
-      transport.enqueue(event)
+      emit(event)
       liveChannel?.feed(event)
     }
   }
@@ -463,7 +516,13 @@ internal class SessionRecorder(
   fun recordMarker(kind: InteractionKind, target: String?) {
     val data = JSONObject().put("kind", kind.wire)
     target?.let { data.put("target", it.take(120)) }
-    transport.enqueue(ReplayEvent(EventType.NATIVE_INTERACTION, System.currentTimeMillis(), data))
+    emit(ReplayEvent(EventType.NATIVE_INTERACTION, System.currentTimeMillis(), data))
+  }
+
+  private val backs = BackGate()
+
+  fun recordBack(by: BackGate.By) {
+    if (backs.record(by, android.os.SystemClock.uptimeMillis())) recordMarker(InteractionKind.BACK, null)
   }
 
   private fun recordTouch(
@@ -481,7 +540,7 @@ internal class SessionRecorder(
     toY?.let { data.put("toY", (it * s).toInt()) }
     target?.let { data.put("target", it) }
     val event = ReplayEvent(EventType.NATIVE_INTERACTION, System.currentTimeMillis(), data)
-    transport.enqueue(event)
+    emit(event)
     liveChannel?.feed(event)
     // Capture right after the touch so the replay shows what it produced.
     handler.postDelayed({ captureFrame(force = false) }, 250)
@@ -518,7 +577,7 @@ internal class SessionRecorder(
   private fun emitMeta() {
     val metrics = application.resources.displayMetrics
     val s = frameScale()
-    transport.enqueue(
+    emit(
       ReplayEvent(
         EventType.META,
         System.currentTimeMillis(),
@@ -571,6 +630,8 @@ internal class SessionRecorder(
   }
 
   companion object {
+    private const val MAX_EARLY = 100
+    private const val EARLY_MS = 30_000L
     private const val KEY_ANONYMOUS_ID = "anonymousId"
 
     /**

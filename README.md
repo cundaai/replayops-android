@@ -1,7 +1,7 @@
 # ReplayOps Android SDK
 
 ```kotlin
-implementation("ai.replayops:replayops-android:0.6.0")   // Maven Central
+implementation("ai.replayops:replayops-android:0.6.1")   // Maven Central
 ```
 
 > **React Native, Flutter or .NET MAUI?** Use `@replayops/react-native` (npm),
@@ -111,7 +111,7 @@ id, and is remembered across launches. Play Data safety answers are in
 | ------ | ------- | ------- |
 | `samplingRate` | `1.0` | Fraction of launches recorded. |
 | `minFrameIntervalMs` | `400` | Floor between frames; capture is change-driven on top of it. |
-| `maxFrameIntervalMs` | `5000` | Longest a screen may go uncaptured while in use. |
+| `maxFrameIntervalMs` | `5000` | How often an unchanged screen is sent again while someone watches live; a recording carries it once. |
 | `frameScale` / `frameQuality` | `1.0` / `60` | Frame resolution as a fraction of the screen's **density-independent pixels**, and JPEG quality. 1.0 is one pixel per dp — the resolution the player draws at, so the image needs no resampling, and the same setting means the same detail on a 2× and a 3× phone. |
 | `maxFrameDimension` | `1200` | Longest edge in pixels. Caps large screens; applied on top of `frameScale`, never above it. |
 | `maxBatchEvents` / `flushIntervalMs` | `12` / `10000` | Upload triggers, whichever comes first. |

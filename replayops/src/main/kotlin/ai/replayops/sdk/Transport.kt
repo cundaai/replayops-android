@@ -40,6 +40,7 @@ internal class Transport(
     private set
 
   private val maxMemoryRetry = 20
+  private val troubles = UploadTroubles()
 
   var makeBatch: ((List<ReplayEvent>, Int) -> EventBatch)? = null
   /** Called on the transport thread after each batch is cut, with the next seq. */
@@ -139,7 +140,7 @@ internal class Transport(
     var failed = false
     val connection = runCatching {
       URL("${config.endpoint.trimEnd('/')}/v1/collect").openConnection() as HttpURLConnection
-    }.getOrNull() ?: return
+    }.getOrElse { return troubles.report(UploadTrouble.of(config.endpoint, 0, it)) }
     try {
       connection.requestMethod = "POST"
       connection.doOutput = true
@@ -151,11 +152,14 @@ internal class Transport(
       status = connection.responseCode
       Log.debug("upload status=$status bytes=${payload.length}${if (file != null) " (stored)" else ""}")
       if (status >= 400) {
-        Log.debug("collector said: ${connection.errorStream?.bufferedReader()?.readText()?.take(300)}")
+        val answer = connection.errorStream?.bufferedReader()?.readText()?.take(300)
+        Log.debug("collector said: $answer")
+        troubles.report(UploadTrouble.of(config.endpoint, status, null, answer))
       }
     } catch (e: Exception) {
       failed = true
       Log.debug("upload failed: ${e.message}")
+      troubles.report(UploadTrouble.of(config.endpoint, 0, e))
     } finally {
       connection.disconnect()
     }
@@ -180,13 +184,49 @@ internal class Transport(
   }
 }
 
+/** Why an upload failed, in words an integrator can act on. */
+internal class UploadTrouble(val kind: Kind, val message: String) {
+  enum class Kind { CLEARTEXT, ENDPOINT, REJECTED, NETWORK }
+
+  companion object {
+    fun of(endpoint: String, status: Int, error: Throwable?, answer: String? = null): UploadTrouble {
+      val reason = error?.message ?: error?.javaClass?.simpleName ?: ""
+      return when {
+        reason.contains("cleartext", ignoreCase = true) -> UploadTrouble(
+          Kind.CLEARTEXT,
+          "Android blocks plain HTTP, so nothing reaches $endpoint. Use an https:// endpoint, or allow cleartext " +
+            "for this host in res/xml/network_security_config.xml (android:networkSecurityConfig in the manifest).",
+        )
+        error is java.net.MalformedURLException || error is ClassCastException || error is IllegalArgumentException ->
+          UploadTrouble(Kind.ENDPOINT, "the endpoint \"$endpoint\" is not an http(s) address: $reason")
+        status >= 400 -> UploadTrouble(
+          Kind.REJECTED, "$endpoint answered $status" + (answer?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""),
+        )
+        else -> UploadTrouble(Kind.NETWORK, "could not reach $endpoint ($reason); the recording is kept and sent later.")
+      }
+    }
+  }
+}
+
+/** Says each kind of trouble once per launch, whatever `debugLogging` is set to. */
+internal class UploadTroubles(private val say: (String) -> Unit = Log::warn) {
+  private val said = Collections.synchronizedSet(mutableSetOf<UploadTrouble.Kind>())
+
+  fun report(trouble: UploadTrouble) {
+    if (said.add(trouble.kind)) say("upload failed: ${trouble.message}")
+  }
+}
+
 /**
  * Opt-in diagnostics. Silent by default: an SDK that chatters in a customer's
  * logcat is a bug, but "nothing shows up in my dashboard" can't be answered
- * without this.
+ * without this. The one exception is the first failed upload ([warn]).
  */
 internal object Log {
   var enabled = false
+  fun warn(message: String) {
+    runCatching { android.util.Log.w("ReplayOps", message) }
+  }
   fun debug(message: String) {
     if (enabled) runCatching { android.util.Log.d("ReplayOps", message) }
   }

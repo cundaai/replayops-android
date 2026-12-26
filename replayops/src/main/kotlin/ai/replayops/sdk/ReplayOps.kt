@@ -17,7 +17,7 @@ import android.view.View
  * idle screen produces nothing.
  */
 object ReplayOps {
-  const val SDK_VERSION = "0.6.0"
+  const val SDK_VERSION = "0.6.1"
 
   private var recorder: SessionRecorder? = null
   /** What `start` was given while it waited for consent. */
@@ -158,6 +158,20 @@ object ReplayOps {
   fun unmask(view: View) = privacy.unmask(view)
 
   /**
+   * For `@replayops/react-native`: the resource ids React Native keeps a view's
+   * `testID` and `nativeID` under. They name what was touched, and let a
+   * `ReplayOpsMask` be covered from its very first frame. [text] is the view
+   * React Native draws `Text` in when that is no `TextView`, for `maskAllText`.
+   */
+  @JvmStatic
+  @JvmOverloads
+  fun useReactNativeTags(testId: Int, nativeId: Int, text: Class<*>? = null) {
+    privacy.testIdTag = testId
+    privacy.nativeIdTag = nativeId
+    privacy.reactText = text
+  }
+
+  /**
    * Messages the operator writes to the user during Live, on the main thread.
    * Set it to show them in your own UI (and reply with [sendLiveChat]); left
    * null, the SDK shows its own chat panel unless [ReplayOpsConfig.liveChat] is off.
@@ -261,7 +275,7 @@ object ReplayOps {
   /** The user went back in UI the SDK cannot see (Flutter's navigator). */
   @JvmStatic
   fun recordBack() {
-    recorder?.recordMarker(InteractionKind.BACK, null)
+    recorder?.recordBack(BackGate.By.LEAVING)
   }
 
   /** The thread stops beating on purpose (the app went to the background). */

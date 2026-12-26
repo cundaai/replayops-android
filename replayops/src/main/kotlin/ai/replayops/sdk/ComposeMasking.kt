@@ -1,9 +1,9 @@
 package ai.replayops.sdk
 
-import android.graphics.Rect
 import android.view.View
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -58,21 +58,20 @@ internal object ComposeMasking {
   }
 
   /**
-   * Adds the rects (relative to the captured root) of every node that must be
-   * masked. False when the tree could not be read, and the caller masks the
-   * whole view instead.
+   * Where every node that must be masked is, relative to the captured root, by
+   * the node's id. Throws when the tree can't be read; the caller masks the
+   * whole view then.
    */
-  fun collect(view: View, rootLocation: IntArray, maskInputs: Boolean, maskAllText: Boolean, out: MutableList<Rect>): Boolean {
+  fun collect(view: View, rootLocation: IntArray, maskInputs: Boolean, maskAllText: Boolean): Map<Int, Box> {
     val root = (view as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode
-    val found = mutableListOf<Rect>()
+    val found = LinkedHashMap<Int, Box>()
     walk(root, rootLocation, maskInputs, maskAllText, found, 0)
-    out.addAll(found) // only once the whole tree was read
-    return true
+    return found
   }
 
   private fun walk(
     node: SemanticsNode, rootLocation: IntArray, maskInputs: Boolean, maskAllText: Boolean,
-    out: MutableList<Rect>, depth: Int,
+    out: MutableMap<Int, Box>, depth: Int,
   ) {
     if (depth > 200) return
     val config = node.config
@@ -82,13 +81,49 @@ internal object ComposeMasking {
       (maskAllText && (config.contains(SemanticsProperties.Text) || config.contains(SemanticsProperties.EditableText)))
     if (sensitive) {
       val b = node.boundsInWindow
-      val r = Rect(
+      val r = Box(
         b.left.toInt() - rootLocation[0], b.top.toInt() - rootLocation[1],
         kotlin.math.ceil(b.right).toInt() - rootLocation[0], kotlin.math.ceil(b.bottom).toInt() - rootLocation[1],
       )
-      if (r.width() > 1 && r.height() > 1) out.add(r)
+      if (r.right - r.left > 1 && r.bottom - r.top > 1) out[node.id] = r
       return // covered whole
     }
     for (child in node.children) walk(child, rootLocation, maskInputs, maskAllText, out, depth + 1)
+  }
+
+  /**
+   * What the developer called the node at a point of the window: its test tag,
+   * else the description or text of the control around it, else its role. Null
+   * when there is nothing to say. Never what was typed, and nothing readable
+   * from a masked node or with [readable] off.
+   */
+  fun nameAt(view: View, x: Float, y: Float, readable: Boolean): String? {
+    val root = (view as ViewRootForTest).semanticsOwner.unmergedRootSemanticsNode
+    val path = ArrayList<SemanticsNode>()
+    var node: SemanticsNode? = root
+    while (node != null && path.size < 200) {
+      path.add(node)
+      node = node.children.lastOrNull { val b = it.boundsInWindow; x >= b.left && x < b.right && y >= b.top && y < b.bottom }
+    }
+    val masked = path.any { it.config.getOrNull(ReplayOpsMaskKey) == true }
+    for (n in path.asReversed()) {
+      n.config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.isNotBlank() }?.let { return it }
+      if (isField(n)) return "TextField"
+      if (!n.config.contains(SemanticsActions.OnClick) && !n.config.contains(SemanticsProperties.Role)) continue
+      if (readable && !masked) labelOf(n, 0)?.let { return it.take(80) }
+      return n.config.getOrNull(SemanticsProperties.Role)?.toString()
+    }
+    if (!readable || masked) return null
+    return path.last().config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull { it.isNotBlank() }?.take(80)
+  }
+
+  private fun isField(node: SemanticsNode) =
+    node.config.contains(SemanticsProperties.EditableText) || node.config.contains(SemanticsProperties.Password)
+
+  private fun labelOf(node: SemanticsNode, depth: Int): String? {
+    if (depth > 20 || isField(node) || node.config.getOrNull(ReplayOpsMaskKey) == true) return null
+    node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull { it.isNotBlank() }?.let { return it }
+    node.config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.text.isNotBlank() }?.let { return it.text }
+    return node.children.firstNotNullOfOrNull { labelOf(it, depth + 1) }
   }
 }

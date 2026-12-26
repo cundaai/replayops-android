@@ -20,7 +20,10 @@ data class ReplayOpsConfig @JvmOverloads constructor(
 
   /** Floor between frames; capture is change-driven on top of this. */
   var minFrameIntervalMs: Long = 400,
-  /** Longest a screen may go uncaptured while the app is in use. */
+  /**
+   * How often a screen that doesn't change is sent again while an operator is
+   * watching live. A recording carries an unchanged screen once.
+   */
   var maxFrameIntervalMs: Long = 5_000,
   /**
    * Frame resolution as a fraction of the screen's **density-independent

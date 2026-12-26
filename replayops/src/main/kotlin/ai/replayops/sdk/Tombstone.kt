@@ -174,15 +174,24 @@ internal class Proto(private val buf: ByteArray) {
  * responding; the main thread's section says what it was stuck on.
  */
 internal object AnrTrace {
+  private const val NATIVE_LINES = 6
+
+  /**
+   * At most [maxLines] lines, the app's own first in line for the room there is:
+   * the system's native frames come first in a trace and can fill it alone.
+   */
   fun mainThreadStack(trace: String, maxLines: Int = 40): String {
     val lines = trace.lines()
     val start = lines.indexOfFirst { it.startsWith("\"main\"") }
     if (start < 0) return ""
-    return lines.drop(start + 1)
+    val stack = lines.drop(start + 1)
       .takeWhile { it.isNotBlank() }
-      .filter { it.trimStart().startsWith("at ") || it.trimStart().startsWith("native:") || it.trimStart().startsWith("- ") }
-      .take(maxLines)
-      .joinToString("\n") { it.trim() }
+      .map { it.trim() }
+      .filter { it.startsWith("at ") || it.startsWith("native:") || it.startsWith("- ") }
+    val java = stack.count { !it.startsWith("native:") }
+    // The top few native frames say what it was waiting in.
+    var native = maxOf(maxLines - java, minOf(NATIVE_LINES, maxLines))
+    return stack.filter { !it.startsWith("native:") || native-- > 0 }.take(maxLines).joinToString("\n")
   }
 
   /** "Blocked", "Native", "Sleeping": the main thread's state when dumped. */
