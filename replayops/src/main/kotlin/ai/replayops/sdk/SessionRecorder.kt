@@ -324,6 +324,13 @@ internal class SessionRecorder(
     }
   }
 
+  /** The unhandled error of a runtime above Java (.NET), before it ends the process. */
+  fun noteFatalError(message: String, stack: String) {
+    if (!config.recordCrashes) return
+    crashStore.noteFatalError(message.take(1000), stack)
+    transport.flushBlocking(timeoutMs = 1_500)
+  }
+
   private fun startCrashCapture() {
     CrashCapture.onCrash = { throwable ->
       // The crash itself is written to disk and reported on the next launch;

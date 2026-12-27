@@ -17,7 +17,7 @@ import android.view.View
  * idle screen produces nothing.
  */
 object ReplayOps {
-  const val SDK_VERSION = "0.6.1"
+  const val SDK_VERSION = "0.6.2"
 
   private var recorder: SessionRecorder? = null
   /** What `start` was given while it waited for consent. */
@@ -247,6 +247,17 @@ object ReplayOps {
   @JvmOverloads
   fun captureError(throwable: Throwable, message: String? = null) {
     recorder?.captureError(throwable, message)
+  }
+
+  /**
+   * For a runtime on top of Android's (.NET): the unhandled error that is about
+   * to end the process, in its own words. Written to disk at once and sent on
+   * the next launch; the Java exception that may follow is the same crash and
+   * is not reported again. An app reports its errors with [captureError].
+   */
+  @JvmStatic
+  fun noteFatalError(message: String, stack: String) {
+    recorder?.noteFatalError(message, stack)
   }
 
   /**

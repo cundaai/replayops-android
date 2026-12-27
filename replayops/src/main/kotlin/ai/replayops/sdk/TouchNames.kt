@@ -1,8 +1,11 @@
 package ai.replayops.sdk
 
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 
 /**
@@ -41,7 +44,7 @@ internal class TouchNames(private val privacy: PrivacyRegistry, private val mask
       if (readable) title(view)?.let { return it }
       return className(view)
     }
-    if (readable) described(hit)?.let { return it }
+    if (readable) path.take(MAX_LEVELS).takeWhile { it !== root }.firstNotNullOfOrNull { described(it) }?.let { return it }
     return resourceName(hit) ?: className(hit)
   }
 
@@ -77,12 +80,30 @@ internal class TouchNames(private val privacy: PrivacyRegistry, private val mask
     val inside = x >= loc[0] && x <= loc[0] + view.width && y >= loc[1] && y <= loc[1] + view.height
     if (!inside || view.visibility != View.VISIBLE) return null
     if (view is ViewGroup) {
+      var inert: View? = null
       for (i in view.childCount - 1 downTo 0) {
-        view.getChildAt(i)?.let { deepest(it, x, y) }?.let { return it }
+        val hit = view.getChildAt(i)?.let { deepest(it, x, y) } ?: continue
+        // A drawing laid over the screen (.NET MAUI puts one over the whole
+        // window) lets the touch through: what lies under it was touched.
+        if (inert == null && isInert(hit)) { inert = hit; continue }
+        if (inert == null || takesTouch(hit, view)) return hit
       }
+      inert?.let { return it }
     }
     return view
   }
+
+  /** A bare view that says nothing and takes no tap. A private one is a mask: what it covers has no name. */
+  private fun isInert(view: View): Boolean =
+    view !is ViewGroup && view !is TextView && view !is ImageView && view !is SurfaceView && view !is TextureView &&
+      !view.isClickable && !view.isLongClickable && !view.isFocusable && !view.isFocusableInTouchMode &&
+      view.contentDescription.isNullOrBlank() && developerId(view) == null && !privacy.isMarked(view)
+
+  /** Whether something from [hit] up to [parent] takes a tap or was named by the developer. */
+  private fun takesTouch(hit: View, parent: View): Boolean =
+    generateSequence(hit) { it.parent as? View }.takeWhile { it !== parent }.any {
+      it.isClickable || it.isLongClickable || it is TextView || it is ImageView || !it.contentDescription.isNullOrBlank() || ComposeMasking.looksLikeComposeRoot(it) || developerId(it) != null
+    }
 
   private companion object {
     const val MAX_LEVELS = 8

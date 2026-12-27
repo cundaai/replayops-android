@@ -55,13 +55,26 @@ internal class CrashStore(private val context: Context) {
     }
   }
 
+  /** A runtime above Java already wrote this crash down; the Java exception it ends in only repeats it. */
+  @Volatile private var noted = false
+
   /** Called from the uncaught-exception handler: synchronous, no allocation-heavy work. */
   fun writeJvmCrash(throwable: Throwable) {
+    if (noted) return
+    write("${throwable::class.java.name}: ${throwable.message ?: ""}".trim().trimEnd(':'), stackOf(throwable))
+  }
+
+  fun noteFatalError(message: String, stack: String) {
+    noted = true
+    write(message, stack)
+  }
+
+  private fun write(message: String, stack: String) {
     runCatching {
       val record = JSONObject()
         .put("kind", "crash")
-        .put("message", "${throwable::class.java.name}: ${throwable.message ?: ""}".trim().trimEnd(':'))
-        .put("stack", stackOf(throwable))
+        .put("message", message)
+        .put("stack", stack)
         .put("time", System.currentTimeMillis())
       current?.let { record.put("context", it) }
       crashFile.writeText(record.toString())
